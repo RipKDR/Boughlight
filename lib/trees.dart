@@ -3,6 +3,7 @@ import 'dart:ui' hide Scene;
 
 import 'ornaments.dart';
 import 'scene.dart';
+import 'showpieces.dart';
 
 // A tree is 760 by 1,000 in local coordinates, with its centreline at x=0.
 class TreeFrame {
@@ -82,7 +83,7 @@ void drawTree(Canvas c, Scene scene) {
         radial(center - Offset(9, w * .34), w, [shine, deep, ink]),
       );
     }
-  } else {
+  } else if (scene.tree.index < Tree.manor.index) {
     c.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTRB(-37, 738, 37, 966),
@@ -321,9 +322,28 @@ void drawTree(Canvas c, Scene scene) {
           c.restore();
         }
       }
+    case Tree.manor:
+      drawManor(c, tone, scene.lights.colors, r);
+    case Tree.balloon:
+      drawBalloon(c, tone, scene.lights.colors);
+    case Tree.stag:
+      drawStag(c, tone, r);
+    case Tree.candles:
+      drawCandelabra(c, tone, r);
   }
-  if (scene.tree != Tree.orbit && scene.tree != Tree.coral) {
-    _gifts(c, scene.lights.colors);
+  switch (scene.tree) {
+    case Tree.orbit || Tree.coral || Tree.manor || Tree.balloon:
+      break;
+    case Tree.stag:
+      // Parcels flank the coat instead of hiding it.
+      for (final (dx, i) in [(-74.0, 0), (74.0, 1)]) {
+        c.save();
+        c.translate(dx, 0);
+        _gifts(c, scene.lights.colors, half: i);
+        c.restore();
+      }
+    default:
+      _gifts(c, scene.lights.colors);
   }
 }
 
@@ -444,13 +464,14 @@ void _pine(Canvas c, Color tone, bool snowy, math.Random r) {
   }
 }
 
-void _gifts(Canvas c, List<int> colors) {
-  for (final (x, y, w, h, col) in [
+void _gifts(Canvas c, List<int> colors, {int? half}) {
+  for (final (i, (x, y, w, h, col)) in [
     (-173.0, 966.0, 106.0, 92.0, const Color(0xffad3741)),
     (-247.0, 978.0, 83.0, 60.0, Color(colors.last)),
     (99.0, 968.0, 118.0, 68.0, Color(colors.first)),
     (196.0, 979.0, 72.0, 95.0, const Color(0xffc4434d)),
-  ]) {
+  ].indexed) {
+    if (half != null && i ~/ 2 != half) continue;
     c.save();
     c.translate(x, y);
     c.save();
@@ -482,10 +503,20 @@ void _gifts(Canvas c, List<int> colors) {
   }
 }
 
-void drawTop(Canvas c, Topper topper, Color color) {
+// Where the topper sits. The stag carries its star between the antlers.
+Offset crown(Tree tree) => Offset(0, switch (tree) {
+  Tree.stag => 262,
+  Tree.balloon => 44,
+  Tree.candles => 112,
+  _ => 63,
+});
+
+void drawTop(Canvas c, Topper topper, Color color, [Tree tree = Tree.fir]) {
   if (topper == Topper.none) return;
   c.save();
-  c.translate(0, 63);
+  final at = crown(tree);
+  c.translate(at.dx, at.dy);
+  if (tree == Tree.candles) c.scale(.62);
   glow(c, Offset.zero, 158, color, .59);
   switch (topper) {
     case Topper.star:
@@ -520,15 +551,57 @@ void drawTop(Canvas c, Topper topper, Color color) {
   c.restore();
 }
 
-Offset bulb(int row, double t) {
-  final w = 43 + row * 44.5;
-  final y = 164 + row * 127.0;
-  return Offset(
-    w * (2 * t - 1),
-    y +
-        math.sin(t * math.pi) * (29 + row * 7 + math.sin(row * 3.9) * 11) +
-        ((row % 2 == 0 ? 1 : -1) * (t - .5)) * 37,
-  );
+// Six light strings, each fitted to its centrepiece.
+Offset bulb(int row, double t, [Tree tree = Tree.fir]) {
+  switch (tree) {
+    case Tree.balloon:
+      final a = (2 * t - 1) * math.pi / 2;
+      final lat = -.98 + row * .37;
+      final w = 306 * math.cos(lat);
+      return Offset(
+        w * math.sin(a),
+        350 + 298 * math.sin(lat) + w * .13 * math.cos(a),
+      );
+    case Tree.stag:
+      if (row < 3) {
+        // One string climbs an antler, crosses the brow and climbs the other.
+        final side = t < .5 ? -1.0 : 1.0;
+        final u = (t - .5).abs() * 2;
+        final reach = 330 - row * 34.0;
+        return Offset(
+          side * (18 + reach * math.pow(u, .82)),
+          508 - row * 12 - (300 + row * 58) * math.pow(u, 1.9).toDouble(),
+        );
+      }
+      final k = row - 3;
+      final w = 128 + k * 47.0;
+      return Offset(
+        w * (2 * t - 1),
+        772 + k * 62 + math.sin(t * math.pi) * (64 + k * 9),
+      );
+    case Tree.manor:
+      final (y, w) = const [
+        (236.0, 92.0),
+        (318.0, 146.0),
+        (430.0, 160.0),
+        (512.0, 222.0),
+        (640.0, 236.0),
+        (722.0, 302.0),
+      ][row];
+      return Offset(
+        w * (2 * t - 1),
+        y + (.5 + .5 * math.cos(t * math.pi * (row.isEven ? 4 : 6))) * -17 + 14,
+      );
+    default:
+      final w = 43 + row * 44.5;
+      final y = 164 + row * 127.0;
+      return Offset(
+        w * (2 * t - 1),
+        y +
+            math.sin(t * math.pi) * (29 + row * 7 + math.sin(row * 3.9) * 11) +
+            ((row % 2 == 0 ? 1 : -1) * (t - .5)) * 37,
+      );
+  }
 }
 
 void drawWire(Canvas c, Scene scene) {
@@ -536,7 +609,7 @@ void drawWire(Canvas c, Scene scene) {
   for (int row = 0; row < 6; row++) {
     final p = Path();
     for (int i = 0; i <= 40; i++) {
-      final a = bulb(row, i / 40);
+      final a = bulb(row, i / 40, scene.tree);
       if (i == 0) {
         p.moveTo(a.dx, a.dy);
       } else {
@@ -555,7 +628,7 @@ void drawWire(Canvas c, Scene scene) {
     if (scene.glow > 0) {
       final count = 7 + row * 3;
       for (int i = 0; i < count; i++) {
-        final pos = bulb(row, i / (count - 1));
+        final pos = bulb(row, i / (count - 1), scene.tree);
         final color = Color(
           scene.lights.colors[(row + i) % scene.lights.colors.length],
         );

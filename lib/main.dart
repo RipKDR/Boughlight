@@ -1,10 +1,12 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'home.dart';
 import 'platform.dart';
 import 'storage.dart';
-import 'studio.dart';
 import 'style.dart';
 
 @pragma('vm:entry-point')
@@ -37,6 +39,10 @@ class Boughlight extends StatelessWidget {
     title: 'Boughlight',
     debugShowCheckedModeBanner: false,
     theme: boughTheme(),
-    home: Studio(editor),
+    // Trays and stamp rows slide under a mouse as well as a finger.
+    scrollBehavior: const MaterialScrollBehavior().copyWith(
+      dragDevices: PointerDeviceKind.values.toSet(),
+    ),
+    home: Home(editor),
   );
 }

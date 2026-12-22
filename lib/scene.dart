@@ -10,10 +10,54 @@ enum Tree {
   paper('Origami'),
   cactus('Cactus'),
   crystal('Prism'),
-  coral('Sea fan');
+  coral('Sea fan'),
+  manor('Sugar house'),
+  balloon('Night balloon'),
+  stag('Evergreen stag'),
+  candles('Candelabra');
 
   const Tree(this.label);
   final String label;
+
+  // Every centrepiece shares one ornament map: u runs across (-1 to 1) and v
+  // runs down (0 to 1). Switching shape rehangs the same trimmings to fit.
+  Offset place(double u, double v) {
+    switch (this) {
+      case balloon:
+        final y = .135 + .43 * v;
+        return Offset(.5 + u * _girth(y), y);
+      case stag:
+        if (v > .74) return Offset(.5 + u * .2, .8 + (v - .74) * .4);
+        final side = u < 0 ? -1 : 1;
+        return Offset(.5 + side * (.13 + .31 * u.abs()), .17 + .4 * v);
+      default:
+        final y = .19 + .665 * v;
+        return Offset(.5 + u * (.06 + .38 * y), y);
+    }
+  }
+
+  (double, double) _locate(double x, double y) {
+    final dx = x - .5;
+    final (u, v) = switch (this) {
+      balloon => (dx / math.max(.08, _girth(y)), (y - .135) / .43),
+      stag =>
+        y > .7
+            ? (dx / .2, .74 + (y - .8) / .4)
+            : ((dx.abs() - .13) / .31 * (dx < 0 ? -1 : 1), (y - .17) / .4),
+      _ => (dx / (.06 + .38 * y), (y - .19) / .665),
+    };
+    return (u.clamp(-1.0, 1.0), v.clamp(0.0, 1.0));
+  }
+
+  static double _girth(double y) =>
+      .37 * math.sqrt(math.max(.04, 1 - math.pow((y - .35) / .3, 2)));
+
+  bool get _cone => this != balloon && this != stag;
+  Offset rehang(Tree next, Offset p) {
+    if (_cone && next._cone || next == this) return p;
+    final (u, v) = _locate(p.dx, p.dy);
+    return next.place(u, v);
+  }
 }
 
 enum Sky {
@@ -24,7 +68,10 @@ enum Sky {
   desert('Canyon', 0xff192642, 0xffb64c50, 0xfff8c174),
   tide('Under the ice', 0xff063e51, 0xff095571, 0xff04233b),
   noir('Velvet night', 0xff080f14, 0xff142e31, 0xff41635b),
-  dawn('Blush morning', 0xff817db6, 0xffe7b3bb, 0xffffdfb6);
+  dawn('Blush morning', 0xff817db6, 0xffe7b3bb, 0xffffdfb6),
+  town('Rooftops', 0xff0b1430, 0xff2c3f6e, 0xffe49a6a),
+  sugar('Sugar hills', 0xff6d64b4, 0xfff0a3c0, 0xffffe6cd),
+  parlour('Fireside', 0xff10231f, 0xff1d4038, 0xffc77f45);
 
   const Sky(this.label, this.zenith, this.mid, this.rim);
   final String label;
@@ -109,9 +156,42 @@ enum Kind {
   jelly('Jellyfish'),
   eye('Evil eye'),
   record('Vinyl'),
-  locket('Keepsake');
+  locket('Keepsake'),
+  tear('Teardrop'),
+  onion('Onion dome'),
+  gem('Faceted drop'),
+  acorn('Acorn'),
+  horse('Dala horse'),
+  robin('Robin'),
+  mitten('Mitten'),
+  orange('Orange slice'),
+  soldier('Nutcracker'),
+  fox('Sleepy fox'),
+  pinecone('Pine cone'),
+  cocoa('Cocoa');
 
   const Kind(this.label);
+  final String label;
+
+  // Glass that can carry a painted pattern, a second colour and initials.
+  bool get blown => switch (this) {
+    globe || drop || heart || bell || tear || onion || gem || acorn => true,
+    _ => false,
+  };
+}
+
+enum Pattern {
+  plain('Plain'),
+  candy('Candy stripe'),
+  dots('Polka dot'),
+  zigzag('Zigzag'),
+  stars('Starry'),
+  check('Gingham'),
+  sprig('Sprig'),
+  nordic('Fair Isle'),
+  frost('Snow cap');
+
+  const Pattern(this.label);
   final String label;
 }
 
@@ -138,6 +218,7 @@ const greens = <int>[
   0xffc0cce1,
   0xff396c39,
 ];
+const int cream = 0xfffff2d4;
 const int maxLightDots = 150;
 const int maxCharms = 96;
 const int maxPictures = 8;
@@ -154,10 +235,13 @@ class Charm {
     this.angle = 0,
     this.text = '',
     this.image = '',
+    this.pattern = Pattern.plain,
+    this.accent = cream,
   });
   final Kind kind;
   final double x, y, scale, angle;
-  final int color;
+  final int color, accent;
+  final Pattern pattern;
   final String text;
   // A cropped, metadata-free PNG. Drawing and photo lockets share this format.
   final String image;
@@ -171,6 +255,8 @@ class Charm {
     int? color,
     String? text,
     String? image,
+    Pattern? pattern,
+    int? accent,
   }) => Charm(
     kind ?? this.kind,
     (x ?? this.x).clamp(.045, .955),
@@ -180,6 +266,8 @@ class Charm {
     angle: (angle ?? this.angle).clamp(-math.pi, math.pi),
     text: text ?? this.text,
     image: image ?? this.image,
+    pattern: pattern ?? this.pattern,
+    accent: accent ?? this.accent,
   );
 
   Map<String, Object> toMap(Map<String, int> images) => {
@@ -190,6 +278,8 @@ class Charm {
     'angle': angle,
     'color': color,
     if (text.isNotEmpty) 'text': text,
+    if (pattern != Pattern.plain) 'pattern': pattern.name,
+    if (accent != cream) 'accent': accent,
     if (image.isNotEmpty) 'image': images[image]!,
   };
 
@@ -208,6 +298,11 @@ class Charm {
       angle: _number(data, 'angle', -math.pi, math.pi),
       text: _line(data['text'] ?? '', 24),
       image: index == null ? '' : images[index as int],
+      // Added in 2.0. Older codes simply have plain glass.
+      pattern: data['pattern'] == null
+          ? Pattern.plain
+          : Pattern.values.byName(data['pattern'] as String),
+      accent: data['accent'] == null ? cream : _rgb(data['accent']),
     );
   }
 }
@@ -272,7 +367,9 @@ class Scene {
       speed > 0 &&
       ((amount > 0 && weather != Weather.clear) ||
           (glow > 0 &&
-              (garland != Garland.none ||
+              (tree == Tree.candles ||
+                  tree == Tree.balloon ||
+                  garland != Garland.none ||
                   topper != Topper.none ||
                   trails.isNotEmpty)));
 
@@ -316,6 +413,17 @@ class Scene {
     charms: charms == null ? this.charms : List.unmodifiable(charms),
   );
 
+  Scene onTree(Tree next) => copy(
+    tree: next,
+    charms: [
+      for (final c in charms)
+        () {
+          final p = tree.rehang(next, Offset(c.x, c.y));
+          return c.copy(x: p.dx, y: p.dy);
+        }(),
+    ],
+  );
+
   Scene replace(int index, Charm charm) =>
       copy(charms: List.of(charms)..[index] = charm);
   Scene remove(int index) => copy(charms: List.of(charms)..removeAt(index));
@@ -343,9 +451,8 @@ class Scene {
     var best = const Offset(.5, .5);
     var distance = -1.0;
     for (int i = 0; i < 55; i++) {
-      final y = .2 + .65 * rng.nextDouble();
-      final x = .5 + (rng.nextDouble() - .5) * (.12 + .76 * y);
-      final p = Offset(x, y);
+      final v = rng.nextDouble();
+      final p = tree.place(rng.nextDouble() * 2 - 1, v);
       final d = charms.fold(
         1.0,
         (double d, c) => math.min(d, (p - Offset(c.x, c.y)).distanceSquared),
@@ -560,6 +667,47 @@ const _looks = [
     amount: .35,
   ),
   Scene(
+    name: 'Sugar house',
+    tree: Tree.manor,
+    sky: Sky.sugar,
+    foliage: 0xffd8537a,
+    lights: Lights.carnival,
+    topper: Topper.star,
+    seed: 38,
+    glow: .74,
+  ),
+  Scene(
+    name: 'Night flight',
+    tree: Tree.balloon,
+    sky: Sky.town,
+    foliage: 0xffb8323f,
+    lights: Lights.honey,
+    topper: Topper.star,
+    seed: 63,
+    height: .93,
+  ),
+  Scene(
+    name: 'The old forest',
+    tree: Tree.stag,
+    sky: Sky.aurora,
+    foliage: 0xff1e6757,
+    lights: Lights.honey,
+    topper: Topper.star,
+    seed: 19,
+    height: .94,
+  ),
+  Scene(
+    name: 'Midnight supper',
+    tree: Tree.candles,
+    sky: Sky.parlour,
+    foliage: 0xff396c39,
+    lights: Lights.honey,
+    garland: Garland.none,
+    weather: Weather.spark,
+    amount: .22,
+    seed: 5,
+  ),
+  Scene(
     name: 'Glass chapel',
     tree: Tree.crystal,
     sky: Sky.noir,
@@ -597,6 +745,10 @@ const _groups = [
   [Kind.pickle, Kind.bell, Kind.star, Kind.cat, Kind.stripe, Kind.cane],
   [Kind.present, Kind.cane, Kind.ginger, Kind.mushroom],
   [Kind.jelly, Kind.globe, Kind.drop, Kind.star],
+  [Kind.cane, Kind.ginger, Kind.heart, Kind.stripe, Kind.mushroom],
+  [Kind.star, Kind.tear, Kind.globe, Kind.moon],
+  [Kind.robin, Kind.pinecone, Kind.globe, Kind.orange, Kind.bell],
+  [Kind.gem, Kind.drop, Kind.orange, Kind.tear],
   [Kind.drop, Kind.lantern, Kind.snow, Kind.star],
 ];
 const _palettes = [
@@ -607,6 +759,10 @@ const _palettes = [
   [4, 1, 8, 5],
   [0, 2, 8, 3],
   [8, 5, 2, 4],
+  [0, 8, 4, 3, 2],
+  [2, 3, 0, 2],
+  [0, 2, 0, 1, 2],
+  [2, 3, 0, 2],
   [4, 2, 5, 3],
 ];
 final presets = List<Scene>.unmodifiable(
@@ -619,8 +775,8 @@ final presets = List<Scene>.unmodifiable(
           if (!(i == 4 || i == 6) || ![3, 6, 9, 12, 16].contains(j))
             Charm(
               kinds[j % kinds.length],
-              p.$1,
-              p.$2,
+              Tree.fir.rehang(_looks[i].tree, Offset(p.$1, p.$2)).dx,
+              Tree.fir.rehang(_looks[i].tree, Offset(p.$1, p.$2)).dy,
               swatches[colors[j % colors.length]],
               scale: j == 0 ? .78 : .91 + .14 * math.sin(j * 8.1 + i),
               angle: math.sin(j * 3.9 + i) * .17,
@@ -629,28 +785,3 @@ final presets = List<Scene>.unmodifiable(
     );
   }),
 );
-
-Scene remix(int seed) {
-  final r = math.Random(seed);
-  T pick<T>(List<T> a) => a[r.nextInt(a.length)];
-  final base = pick(presets);
-  final colors = pick(_palettes);
-  final oddity = pick(Kind.values.sublist(12, 24));
-  return base.copy(
-    name: 'Lucky find',
-    seed: seed,
-    tree: pick(Tree.values),
-    sky: pick(Sky.values),
-    lights: pick(Lights.values),
-    foliage: pick(greens),
-    topper: pick(Topper.values.sublist(0, 5)),
-    weather: pick(Weather.values),
-    charms: [
-      for (final (i, c) in base.charms.indexed)
-        c.copy(
-          kind: i % 4 == 1 ? oddity : pick(_classic),
-          color: swatches[pick(colors)],
-        ),
-    ],
-  );
-}

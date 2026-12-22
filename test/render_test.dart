@@ -23,7 +23,7 @@ void main() {
     'original looks render in portrait and desktop; time changes motion only',
     () async {
       final dir = await Directory('build/previews').create(recursive: true);
-      final bytes = await raster(1440, 1080, (c) {
+      final bytes = await raster(1440, 540 * (presets.length / 4).ceil(), (c) {
         for (final (i, s) in presets.indexed) {
           c.save();
           c.translate((i % 4) * 360.0, (i ~/ 4) * 540.0);

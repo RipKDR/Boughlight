@@ -4,11 +4,18 @@ import 'dart:ui' hide Scene;
 import 'landscape.dart';
 import 'ornaments.dart';
 import 'scene.dart';
+import 'showpieces.dart';
 import 'trees.dart';
 
 void baseLayer(Canvas c, Size size, Scene scene) {
   if (!_visible(size)) return;
   landscape(c, size, scene);
+  treeLayer(c, size, scene);
+}
+
+// Kept apart from the landscape so the two can drift against each other.
+void treeLayer(Canvas c, Size size, Scene scene) {
+  if (!_visible(size)) return;
   c.save();
   TreeFrame(size, scene).enter(c);
   glow(
@@ -20,7 +27,7 @@ void baseLayer(Canvas c, Size size, Scene scene) {
   );
   drawTree(c, scene);
   drawWire(c, scene);
-  drawTop(c, scene.topper, Color(scene.lights.colors.first));
+  drawTop(c, scene.topper, Color(scene.lights.colors.first), scene.tree);
   c.restore();
 }
 
@@ -42,6 +49,8 @@ void keepsakes(Canvas c, Size size, Scene scene, Map<String, Image> photos) {
     );
     final hangs =
         scene.tree != Tree.orbit &&
+        scene.tree != Tree.balloon &&
+        scene.tree != Tree.manor &&
         !(scene.tree == Tree.coral && item.kind == Kind.jelly);
     if (hangs) {
       final anchor = Offset(p.dx * -.034, -radius * 1.57);
@@ -67,7 +76,7 @@ void atmosphere(Canvas c, Size size, Scene scene, double seconds) {
         final count = 7 + row * 3;
         for (int i = 0; i < count; i++) {
           final col = Color(light[(row + i) % light.length]);
-          final a = bulb(row, i / (count - 1));
+          final a = bulb(row, i / (count - 1), scene.tree);
           final phase = i * 2.23 + row * 5.28 + t * (2 + row * .42);
           final power = scene.glow * (.72 + .28 * math.sin(phase));
           glow(c, a, 11 + power * 14, col, power * .92);
@@ -95,22 +104,27 @@ void atmosphere(Canvas c, Size size, Scene scene, double seconds) {
         if (shine > .83) star(c, p, 15, ivory, inner: .11);
       }
     }
-    if (scene.topper != Topper.none) {
-      final p = .5 + .5 * math.sin(t * 2.1);
+    if (scene.tree == Tree.candles) {
+      for (final (i, at) in wicks.indexed) {
+        final p = .5 + .5 * math.sin(t * (5.2 + i % 5 * .7) + i * 2.4);
+        glow(c, at, 52 + p * 22, const Color(0xffffb75a), .4 * scene.glow);
+        flame(c, at, .96 + p * .2);
+      }
+    } else if (scene.tree == Tree.balloon) {
+      final p = .5 + .5 * math.sin(t * 2.6) * math.sin(t * 1.1 + 1);
       glow(
         c,
-        const Offset(0, 63),
-        85 + p * 44,
-        Color(light.first),
-        scene.glow * .31,
+        const Offset(0, 742),
+        70 + p * 74,
+        const Color(0xffffa03c),
+        .72 * scene.glow,
       );
-      star(
-        c,
-        const Offset(0, 63),
-        15 + p * 24,
-        fade(white, scene.glow * .77),
-        inner: .13,
-      );
+    }
+    if (scene.topper != Topper.none) {
+      final crest = crown(scene.tree);
+      final p = .5 + .5 * math.sin(t * 2.1);
+      glow(c, crest, 85 + p * 44, Color(light.first), scene.glow * .31);
+      star(c, crest, 15 + p * 24, fade(white, scene.glow * .77), inner: .13);
     }
     c.restore();
   }

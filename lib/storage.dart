@@ -8,7 +8,10 @@ import 'storage_native.dart'
     if (dart.library.js_interop) 'storage_web.dart'
     as disk;
 
-const albumLimit = 12;
+const albumLimit = 12, recentLimit = 6;
+
+enum SaveState { saved, saving, failed }
+
 typedef SaveStudio = Future<void> Function(String, {required bool rotate});
 
 class Editor extends ChangeNotifier {
@@ -22,6 +25,19 @@ class Editor extends ChangeNotifier {
   Scene get scene => _scene;
   final List<Scene> _saved;
   List<Scene> get saved => List.unmodifiable(_saved);
+  // Designs set aside automatically when a new one takes over the easel.
+  final List<Scene> _recent = [];
+  List<Scene> get recent => List.unmodifiable(_recent);
+  // True until this device has a studio file of its own.
+  bool fresh = false;
+  // Counts wholesale scene changes, so the preview can cross-fade between them.
+  int chapter = 0;
+  bool _touched = false;
+  final status = ValueNotifier(SaveState.saved);
+  void _tellStatus(SaveState next) {
+    if (!_disposed) status.value = next;
+  }
+
   final List<Scene> _undo = [], _redo = [];
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
@@ -50,6 +66,19 @@ class Editor extends ChangeNotifier {
           saved: copies.map((e) => Scene.decode(e as String)).toList(),
           save: save,
         );
+        for (final code in (map['recent'] ?? const []) as List) {
+          if (editor._recent.length == recentLimit) break;
+          try {
+            editor._recent.add(Scene.decode(code as String));
+          } catch (_) {
+            // A damaged recent design never blocks the studio from opening.
+          }
+        }
+        final working = editor._scene.encode();
+        editor._touched = [
+          ...presets,
+          ...editor._saved,
+        ].every((s) => s.encode() != working);
         if (backup) {
           editor._rotate = false;
           editor.notice = 'Restored the last good save.';
@@ -59,7 +88,7 @@ class Editor extends ChangeNotifier {
         damaged = true;
       }
     }
-    final editor = Editor(presets.first, save: save);
+    final editor = Editor(presets.first, save: save)..fresh = !damaged;
     if (damaged) {
       editor._rotate = false;
       editor.notice =
@@ -82,6 +111,7 @@ class Editor extends ChangeNotifier {
     final before = _starting;
     _starting = null;
     if (before == null || identical(before, _scene)) return;
+    _touched = true;
     _undo.add(before);
     if (_undo.length > 48) _undo.removeAt(0);
     _redo.clear();
@@ -100,6 +130,29 @@ class Editor extends ChangeNotifier {
     begin();
     _scene = next;
     end();
+  }
+
+  // A new design takes the easel; whatever was being worked on is set aside.
+  void start(Scene next) {
+    end();
+    if (_touched) _remember(_scene);
+    chapter++;
+    apply(next);
+    _touched = false;
+  }
+
+  void _remember(Scene scene) {
+    final code = scene.encode();
+    if (_saved.any((s) => s.encode() == code)) return;
+    _recent
+      ..removeWhere((s) => s.encode() == code)
+      ..insert(0, scene);
+    if (_recent.length > recentLimit) _recent.removeLast();
+  }
+
+  void dropRecent(int index) {
+    _recent.removeAt(index);
+    _changed();
   }
 
   void undo() {
@@ -145,6 +198,8 @@ class Editor extends ChangeNotifier {
 
   void _changed() {
     _dirty = true;
+    fresh = false;
+    _tellStatus(SaveState.saving);
     notifyListeners();
     unawaited(flush());
   }
@@ -166,6 +221,7 @@ class Editor extends ChangeNotifier {
           'schema': 1,
           'working': (_starting ?? _scene).encode(),
           'saved': [for (final s in _saved) s.encode()],
+          'recent': _recentCodes(),
         });
         await save(value, rotate: _rotate);
         _rotate = true;
@@ -176,6 +232,7 @@ class Editor extends ChangeNotifier {
       } catch (e) {
         _dirty = true;
         saveFailed = true;
+        _tellStatus(SaveState.failed);
         saveMessage = e is disk.StudioConflict
             ? 'Newer changes are open in another tab. Copy your scene code, then reload.'
             : 'Not saved. Check free space.';
@@ -183,11 +240,26 @@ class Editor extends ChangeNotifier {
         return;
       }
     }
+    _tellStatus(SaveState.saved);
+  }
+
+  // Browsers allow about 5 MB in total. Recents give way before real work does.
+  List<String> _recentCodes() {
+    final codes = <String>[];
+    var room = 900000;
+    for (final s in _recent) {
+      final code = s.encode();
+      if (code.length > room) continue;
+      room -= code.length;
+      codes.add(code);
+    }
+    return codes;
   }
 
   @override
   void dispose() {
     _disposed = true;
+    status.dispose();
     super.dispose();
   }
 }

@@ -3,6 +3,7 @@ import 'dart:ui' hide Scene;
 
 import 'ornaments.dart';
 import 'scene.dart';
+import 'worlds.dart';
 
 // Height-normalised landscapes extend to the edges of a desktop or phone.
 void landscape(Canvas c, Size size, Scene scene) {
@@ -43,6 +44,12 @@ void landscape(Canvas c, Size size, Scene scene) {
         [0, .44, .74, 1],
       ),
   );
+  if (sky == Sky.parlour) {
+    parlour(c, width, rand, sky);
+    _vignette(c, width);
+    c.restore();
+    return;
+  }
   final cold = sky != Sky.desert && sky != Sky.tide;
   if (sky == Sky.aurora || sky == Sky.cosmos || sky == Sky.tide) {
     final light = sky == Sky.aurora
@@ -158,6 +165,16 @@ void landscape(Canvas c, Size size, Scene scene) {
       glow(c, center, r * 1.4, gold, .09);
       c.drawCircle(center, r, fill(fade(gold, .035)));
     }
+  }
+  if (sky == Sky.town || sky == Sky.sugar) {
+    if (sky == Sky.town) {
+      town(c, width, rand, sky);
+    } else {
+      sugarHills(c, width, rand, sky);
+    }
+    _vignette(c, width);
+    c.restore();
+    return;
   }
   // Distant facets and a haze band, with the settlement tucked between them.
   for (int layer = 0; layer < 3; layer++) {
@@ -332,6 +349,11 @@ void landscape(Canvas c, Size size, Scene scene) {
       fill(fade(ivory, .23)),
     );
   }
+  _vignette(c, width);
+  c.restore();
+}
+
+void _vignette(Canvas c, double width) {
   c.drawRect(
     Rect.fromLTWH(0, 0, width, 1000),
     Paint()
@@ -342,7 +364,6 @@ void landscape(Canvas c, Size size, Scene scene) {
         [0, .53, 1],
       ),
   );
-  c.restore();
 }
 
 void _spruce(Canvas c, double x, double y, double height, Color color) {

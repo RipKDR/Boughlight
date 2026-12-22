@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:boughlight/moods.dart';
 import 'package:boughlight/scene.dart';
 import 'package:boughlight/storage.dart';
 import 'package:boughlight/storage_native.dart' as native;
@@ -178,5 +179,95 @@ void main() {
     }
     expect(() => s.add(s.charms.first), throwsFormatException);
     expect(Scene.decode(s.encode()).charms.length, maxCharms);
+  });
+  test('scenes from before patterns existed keep their look', () {
+    final data = jsonDecode(presets.first.encode()) as Map<String, dynamic>;
+    for (final c in (data['charms'] as List).cast<Map<String, dynamic>>()) {
+      c
+        ..remove('pattern')
+        ..remove('accent');
+    }
+    final old = Scene.decode(jsonEncode(data));
+    expect(old.charms.map((c) => c.pattern).toSet(), {Pattern.plain});
+    expect(old.charms.map((c) => c.accent).toSet(), {cream});
+    // A plain ornament writes no new keys, so older hosts see what they expect.
+    final plain = presets.first.copy(
+      charms: [const Charm(Kind.globe, .5, .5, 0xffd63c43)],
+    );
+    expect(plain.encode(), isNot(contains('"pattern"')));
+    expect(plain.encode(), isNot(contains('"accent"')));
+    final charm = (data['charms'] as List).first as Map<String, dynamic>;
+    for (final bad in [
+      {...charm, 'pattern': 'paisley'},
+      {...charm, 'accent': 'red'},
+    ]) {
+      expect(
+        () => Scene.decode(
+          jsonEncode({
+            ...data,
+            'charms': [bad],
+          }),
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+  test('ornaments follow onto every centrepiece and stay in range', () {
+    for (final from in presets) {
+      for (final to in Tree.values) {
+        final s = from.onTree(to);
+        expect(s.tree, to);
+        expect(s.charms.length, from.charms.length);
+        for (final c in s.charms) {
+          expect(c.x, inInclusiveRange(0, 1));
+          expect(c.y, inInclusiveRange(0, 1));
+        }
+        expect(Scene.decode(s.encode()).encode(), s.encode());
+      }
+    }
+  });
+  test('moods and shuffles stay valid and leave the rest alone', () {
+    for (final m in moods) {
+      final looks = <String>{};
+      for (int seed = 0; seed < 25; seed++) {
+        final s = m.roll(seed);
+        expect(Scene.decode(s.encode()).encode(), s.encode());
+        looks.add('${s.tree}${s.sky}${s.lights}');
+      }
+      expect(looks.length, greaterThan(2), reason: m.name);
+    }
+    final s = presets[3];
+    for (int seed = 0; seed < 25; seed++) {
+      expect(shuffleTree(s, seed).sky, s.sky);
+      expect(shuffleTrim(s, seed).tree, s.tree);
+      expect(shuffleLight(s, seed).charms, s.charms);
+      expect(shuffleWorld(s, seed).tree, s.tree);
+    }
+  });
+  test('a new start sets the last design aside; damage never blocks', () async {
+    final writes = <String>[];
+    final e = Editor(
+      presets.first,
+      save: (data, {required rotate}) async => writes.add(data),
+    );
+    for (int i = 0; i < recentLimit + 3; i++) {
+      e.apply(e.scene.copy(name: 'Night $i'));
+      e.start(presets[1]);
+    }
+    expect(e.recent.length, recentLimit);
+    expect(e.recent.first.name, 'Night ${recentLimit + 2}');
+    await e.flush();
+    final data = jsonDecode(writes.last) as Map<String, dynamic>;
+    var again = await Editor.open(read: (_) async => writes.last);
+    expect(again.recent.map((s) => s.name), e.recent.map((s) => s.name));
+    data['recent'] = ['broken', ...data['recent'] as List];
+    again = await Editor.open(read: (_) async => jsonEncode(data));
+    expect(again.scene.name, presets[1].name);
+    expect(again.recent, isNotEmpty);
+    // Storage written before recents existed.
+    data.remove('recent');
+    again = await Editor.open(read: (_) async => jsonEncode(data));
+    expect(again.recent, isEmpty);
+    expect(again.scene.name, presets[1].name);
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,8 @@ class Stage extends StatefulWidget {
     this.onMove,
     this.onMoveEnd,
     this.onMoveCancel,
+    this.onShape,
+    this.drift,
   });
   final Scene scene;
   final int? selection;
@@ -29,6 +32,10 @@ class Stage extends StatefulWidget {
   final ValueChanged<int?>? onSelect;
   final void Function(int, Offset)? onMove;
   final VoidCallback? onMoveEnd, onMoveCancel;
+  // Size and turn, from the handle on the selection ring.
+  final void Function(int, double scale, double angle)? onShape;
+  // Pointer or scroll parallax from -1 to 1. Moves finished layers only.
+  final ValueListenable<Offset>? drift;
   @override
   State<Stage> createState() => _StageState();
 }
@@ -42,6 +49,8 @@ class _StageState extends State<Stage>
   bool _active = true, _reduce = false;
   Map<String, ui.Image> _images = {};
   int? _drag;
+  bool _shaping = false;
+  double _turn = 0, _reach = 1;
   Offset _delta = Offset.zero;
   @override
   void initState() {
@@ -121,6 +130,21 @@ class _StageState extends State<Stage>
     super.dispose();
   }
 
+  // The sky slides less than the centrepiece, which gives the scene depth.
+  Widget _layer(double depth, CustomPaint art) {
+    final layer = RepaintBoundary(child: art);
+    final drift = widget.drift;
+    if (drift == null) return layer;
+    return AnimatedBuilder(
+      animation: drift,
+      child: layer,
+      builder: (context, child) => Transform.translate(
+        offset: _reduce ? Offset.zero : drift.value * depth,
+        child: Transform.scale(scale: depth < 0 ? 1.03 : 1, child: child),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.scene;
@@ -128,15 +152,10 @@ class _StageState extends State<Stage>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            child: CustomPaint(painter: _Base(s), isComplex: true),
-          ),
-          RepaintBoundary(
-            child: CustomPaint(painter: _Decor(s, _images), isComplex: true),
-          ),
-          RepaintBoundary(
-            child: CustomPaint(painter: _Motion(s, clock), willChange: true),
-          ),
+          _layer(-7, CustomPaint(painter: _Sky(s), isComplex: true)),
+          _layer(9, CustomPaint(painter: _Tree(s), isComplex: true)),
+          _layer(9, CustomPaint(painter: _Decor(s, _images), isComplex: true)),
+          _layer(9, CustomPaint(painter: _Motion(s, clock), willChange: true)),
           if (widget.selection != null && widget.selection! < s.charms.length)
             CustomPaint(painter: _Ring(s, widget.selection!)),
         ],
@@ -149,12 +168,28 @@ class _StageState extends State<Stage>
         int? hit(Offset p) => frame.hit(s.charms, p);
         return Semantics(
           label:
-              '${s.name}. ${s.tree.label}, ${s.charms.length} ornaments. Tap an ornament or choose one from the layer list.',
+              '${s.name}. ${s.tree.label}, ${s.charms.length} ornaments. Select an ornament or choose one from the layer list.',
           image: true,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) => widget.onSelect!(hit(d.localPosition)),
             onPanDown: (d) {
+              final chosen = widget.selection;
+              _shaping = false;
+              if (chosen != null &&
+                  chosen < s.charms.length &&
+                  widget.onShape != null) {
+                final c = s.charms[chosen];
+                final handle = ringHandle(frame, c);
+                if ((handle - d.localPosition).distance < 22) {
+                  final arm = d.localPosition - frame.screen(c);
+                  _drag = chosen;
+                  _shaping = true;
+                  _turn = c.angle - arm.direction;
+                  _reach = c.scale / math.max(1, arm.distance);
+                  return;
+                }
+              }
               _drag = hit(d.localPosition);
               if (_drag != null) {
                 _delta = frame.screen(s.charms[_drag!]) - d.localPosition;
@@ -164,7 +199,15 @@ class _StageState extends State<Stage>
               if (_drag != null) widget.onSelect!(_drag);
             },
             onPanUpdate: (d) {
-              if (_drag != null) {
+              if (_drag != null && _shaping) {
+                final arm = d.localPosition - frame.screen(s.charms[_drag!]);
+                var angle = arm.direction + _turn;
+                if (angle > math.pi) angle -= math.pi * 2;
+                if (angle < -math.pi) angle += math.pi * 2;
+                // Upright is a friendly place to land.
+                if (angle.abs() < .06) angle = 0;
+                widget.onShape!(_drag!, arm.distance * _reach, angle);
+              } else if (_drag != null) {
                 widget.onMove?.call(
                   _drag!,
                   frame.fraction(d.localPosition + _delta),
@@ -189,7 +232,6 @@ class _StageState extends State<Stage>
 
 bool _sameShape(Scene a, Scene b) =>
     a.tree == b.tree &&
-    a.sky == b.sky &&
     a.foliage == b.foliage &&
     a.garland == b.garland &&
     a.lights == b.lights &&
@@ -199,13 +241,23 @@ bool _sameShape(Scene a, Scene b) =>
     a.shift == b.shift &&
     a.seed == b.seed;
 
-class _Base extends CustomPainter {
-  _Base(this.scene);
+class _Sky extends CustomPainter {
+  _Sky(this.scene);
   final Scene scene;
   @override
-  void paint(Canvas c, Size size) => baseLayer(c, size, scene);
+  void paint(Canvas c, Size size) => landscape(c, size, scene);
   @override
-  bool shouldRepaint(_Base old) => !_sameShape(scene, old.scene);
+  bool shouldRepaint(_Sky old) =>
+      scene.sky != old.scene.sky || scene.seed != old.scene.seed;
+}
+
+class _Tree extends CustomPainter {
+  _Tree(this.scene);
+  final Scene scene;
+  @override
+  void paint(Canvas c, Size size) => treeLayer(c, size, scene);
+  @override
+  bool shouldRepaint(_Tree old) => !_sameShape(scene, old.scene);
 }
 
 class _Decor extends CustomPainter {
@@ -233,6 +285,14 @@ class _Motion extends CustomPainter {
   bool shouldRepaint(_Motion old) => scene != old.scene;
 }
 
+// Up and to the right of the ornament, clear of the finger that dragged it.
+Offset ringHandle(TreeFrame frame, Charm item) =>
+    frame.screen(item) +
+    Offset.fromDirection(
+      -math.pi / 4,
+      math.max(24.0, TreeFrame.radius(item) * frame.scale + 11),
+    );
+
 class _Ring extends CustomPainter {
   _Ring(this.scene, this.index);
   final Scene scene;
@@ -242,10 +302,19 @@ class _Ring extends CustomPainter {
     final frame = TreeFrame(size, scene);
     final item = scene.charms[index];
     final p = frame.screen(item);
-    final r = TreeFrame.radius(item) * frame.scale + 9;
-    c.drawCircle(p, r, pen(fade(ink, .58), 4));
-    c.drawCircle(p, r, pen(ivory, 1.7));
-    c.drawCircle(p + Offset(r, 0), 3.4, fill(ivory));
+    final handle = ringHandle(frame, item);
+    final r = (handle - p).distance;
+    c.drawCircle(p, r, pen(fade(ink, .55), 5));
+    c.drawCircle(p, r, pen(gold, 2));
+    c.drawCircle(handle, 9, fill(fade(ink, .6)));
+    c.drawCircle(handle, 7.5, fill(gold));
+    c.drawArc(
+      Rect.fromCircle(center: handle, radius: 3.4),
+      -2.4,
+      4,
+      false,
+      pen(ink, 1.6),
+    );
   }
 
   @override
@@ -270,7 +339,7 @@ class Miniature extends CustomPainter {
       TreeFrame(size, scene).enter(c);
       drawTree(c, scene);
       drawWire(c, scene);
-      drawTop(c, scene.topper, Color(scene.lights.colors.first));
+      drawTop(c, scene.topper, Color(scene.lights.colors.first), scene.tree);
     } else if (skyOnly) {
       _sky(c, size);
     } else {

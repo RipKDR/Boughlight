@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -5,10 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'art.dart';
+import 'ornaments.dart' show fade;
 import 'pictures.dart';
 import 'platform.dart';
 import 'scene.dart';
+import 'shelves.dart';
 import 'stage.dart';
+import 'storage.dart';
 import 'style.dart';
 
 enum FrameSize {
@@ -105,22 +109,38 @@ Future<void> makeLivePhoto(
   }
 }
 
-class ExportPanel extends StatefulWidget {
-  const ExportPanel(this.scene, {super.key});
-  final Scene scene;
-  @override
-  State<ExportPanel> createState() => _ExportPanelState();
+enum _Look {
+  lock('Lock screen'),
+  home('Home screen'),
+  bare('Just the art');
+
+  const _Look(this.label);
+  final String label;
 }
 
-class _ExportPanelState extends State<ExportPanel> {
-  late FrameSize _frame = isWindows ? FrameSize.desktop : FrameSize.phone;
-  bool _running = false,
-      _busy = false,
-      _cancel = false,
-      _clock = false,
-      _error = false;
-  double? _progress;
+// The last step: see it on the device, then one clear button.
+class FinishPage extends StatefulWidget {
+  const FinishPage(this.editor, {super.key});
+  final Editor editor;
+  @override
+  State<FinishPage> createState() => _FinishPageState();
+}
+
+class _FinishPageState extends State<FinishPage> {
+  Scene get scene => widget.editor.scene;
+  // A browser on a phone still wants a phone wallpaper.
+  late FrameSize _frame =
+      defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS
+      ? FrameSize.phone
+      : FrameSize.desktop;
+  _Look _look = _Look.lock;
+  bool _running = false, _busy = false, _cancel = false, _error = false;
+  double? _progress, _before;
   String? _result;
+  bool get _phone => _frame == FrameSize.phone || _frame == FrameSize.classic;
+  bool get _hasLive => isAndroid || isWindows || isIphone;
+
   @override
   void initState() {
     super.initState();
@@ -176,230 +196,902 @@ class _ExportPanelState extends State<ExportPanel> {
   }
 
   Future<String> _apply() async {
-    await applyWallpaper(widget.scene);
+    await applyWallpaper(scene);
     if (isWindows) {
       await _check();
       return _running
-          ? 'Running behind your desktop icons. You can close the editor.'
+          ? 'Running behind your desktop icons. You can close Boughlight.'
           : 'The desktop host did not confirm startup.';
     }
-    return 'Choose Set wallpaper in Android’s preview. Reapply after editing.';
+    return 'Choose Set wallpaper in Android’s preview to finish.';
   }
 
   Future<String> _live() async {
     await makeLivePhoto(
-      widget.scene,
+      scene,
       progress: (v) {
         if (mounted) setState(() => _progress = v);
       },
       cancelled: () => !mounted || _cancel,
     );
-    return 'Saved to Photos. In Settings, choose Wallpaper, Add New Wallpaper, then Live Photo. iOS decides which images can animate.';
+    return 'Live Photo saved to Photos.';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final phone = _frame == FrameSize.phone || _frame == FrameSize.classic;
-    final s = widget.scene;
-    final moves = s.moves;
-    return PopScope(
-      canPop: !_busy,
-      child: Dialog(
-        insetPadding: const EdgeInsets.all(12),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 485),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(21),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
+  Future<String> _stop() async {
+    await wallpaperChannel.invokeMethod<void>('stop');
+    await _check();
+    return _running ? 'Wallpaper is still running.' : 'Desktop layer stopped.';
+  }
+
+  Future<String> _save() async => savePng(await renderPng(scene, _frame));
+
+  void _clockRoom(bool make) {
+    if (make) _before = scene.height;
+    widget.editor.apply(
+      scene.copy(height: make ? .69 : math.max(_before ?? .88, .8)),
+    );
+  }
+
+  List<String> get _steps {
+    if (isWindows) {
+      return const [
+        'It runs behind your icons. Your own background is not replaced.',
+        'Close Boughlight whenever you like. The scene keeps going.',
+        'Come back here to update it or stop it.',
+      ];
+    }
+    if (isAndroid) {
+      return const [
+        'Android opens its own live preview.',
+        'Tap Set wallpaper and pick Home, Lock or both.',
+        'After changing your design, set it again from here.',
+      ];
+    }
+    if (isIphone) {
+      return const [
+        'The Live Photo is saved to Photos.',
+        'Open Settings, Wallpaper, Add New Wallpaper, then Live Photo.',
+        'It moves when the Lock Screen wakes on iOS 17 or later. Home Screen stays still, and iOS decides which images can animate.',
+      ];
+    }
+    return _phone
+        ? const [
+            'Save the image to your phone.',
+            'Open Settings, then Wallpaper.',
+            'Choose the image and set it.',
+          ]
+        : const [
+            'Save the image. It lands in Downloads.',
+            'Right-click it and set it as your desktop background.',
+          ];
+  }
+
+  // -------------------------------------------------------------- Preview
+
+  Widget _device() {
+    final stage = Stage(scene, key: const Key('finish-stage'));
+    final screen = Stack(
+      fit: StackFit.expand,
+      children: [
+        stage,
+        if (_look != _Look.bare)
+          IgnorePointer(
+            child: ExcludeSemantics(
+              child: MediaQuery.withNoTextScaling(
+                child: FittedBox(
+                  fit: BoxFit.fill,
+                  child: _phone
+                      ? _PhoneScreen(
+                          lock: _look == _Look.lock,
+                          size: Size(360, 360 * _frame.h / _frame.w),
+                        )
+                      : _frame == FrameSize.square
+                      ? const SizedBox(width: 10, height: 10)
+                      : _DesktopScreen(lock: _look == _Look.lock),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    if (_phone) {
+      return AspectRatio(
+        aspectRatio: _frame.w / _frame.h,
+        child: Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: const Color(0xff05090b),
+            borderRadius: BorderRadius.circular(36),
+            border: Border.all(color: const Color(0xff4b5a5c), width: 1.6),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x99000000),
+                blurRadius: 40,
+                offset: Offset(0, 22),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: screen,
+          ),
+        ),
+      );
+    }
+    if (_frame == FrameSize.square) {
+      return AspectRatio(
+        aspectRatio: 1,
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: const BoxDecoration(
+            color: paperHi,
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x99000000),
+                blurRadius: 34,
+                offset: Offset(0, 18),
+              ),
+            ],
+          ),
+          child: ClipRect(child: screen),
+        ),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: const Color(0xff05090b),
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: const Color(0xff4b5a5c), width: 1.6),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x99000000),
+                    blurRadius: 40,
+                    offset: Offset(0, 22),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: screen,
+              ),
+            ),
+          ),
+        ),
+        const CustomPaint(size: Size(170, 46), painter: _Stand()),
+      ],
+    );
+  }
+
+  Widget _preview(bool wide, [double head = 14]) {
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const CustomPaint(painter: _Glow()),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              24,
+              wide ? 76 : head,
+              24,
+              wide ? 86 : 64,
+            ),
+            child: Center(child: _device()),
+          ),
+          if (_frame != FrameSize.square)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: wide ? 22 : 8,
+              child: Center(
+                child: Floating(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final v in _Look.values)
+                          Semantics(
+                            selected: v == _look,
+                            child: TextButton(
+                              onPressed: () => setState(() => _look = v),
+                              style: TextButton.styleFrom(
+                                foregroundColor: v == _look ? night : chalkSoft,
+                                backgroundColor: v == _look
+                                    ? amber
+                                    : Colors.transparent,
+                                shape: const StadiumBorder(),
+                                minimumSize: const Size(48, 44),
+                              ),
+                              child: Text(v.label),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------------------- Actions
+
+  Widget _actions() {
+    final png = 'Save PNG · ${_frame.w} × ${_frame.h}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_busy) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _progress == null ? 'Working on it' : 'Drawing every frame',
+              style: label,
+            ),
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: _progress,
+            color: ember,
+            backgroundColor: crease,
+          ),
+          if (_progress != null && _progress! < 1)
+            TextButton(
+              onPressed: _cancel ? null : () => setState(() => _cancel = true),
+              child: Text(_cancel ? 'Cancelling' : 'Cancel Live Photo'),
+            ),
+          const SizedBox(height: 12),
+        ],
+        if (_result != null) ...[
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _error ? fade(berry, .1) : fade(leaf, .13),
+                borderRadius: cardRadius,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _error
+                        ? Icons.error_outline_rounded
+                        : Icons.check_circle_rounded,
+                    color: _error ? berry : leaf,
+                    size: 21,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SelectableText(
+                      _result!,
+                      style: label.copyWith(color: _error ? berry : textColor),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (isAndroid || isWindows)
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _perform(_apply),
+            icon: const Icon(Icons.wallpaper_rounded),
+            label: Text(
+              isAndroid
+                  ? 'Set live wallpaper'
+                  : _running
+                  ? 'Update my desktop'
+                  : 'Run on my desktop',
+            ),
+          )
+        else if (isIphone)
+          FilledButton.icon(
+            onPressed: _busy || !scene.moves
+                ? null
+                : () => _perform(_live, live: true),
+            icon: const Icon(Icons.motion_photos_on_outlined),
+            label: const Text('Save Live Photo'),
+          )
+        else
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _perform(_save),
+            icon: const Icon(Icons.download_rounded),
+            label: Text(png),
+          ),
+        if (isIphone && !scene.moves)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Turn on lights or weather and some motion first.',
+              style: caption,
+            ),
+          ),
+        if (_hasLive) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => _perform(_save),
+            icon: const Icon(Icons.download_rounded, size: 20),
+            label: Text(png),
+          ),
+        ],
+        if (_running)
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: berry),
+            onPressed: _busy ? null : () => _perform(_stop),
+            icon: const Icon(Icons.stop_circle_outlined, size: 20),
+            label: const Text('Stop live wallpaper'),
+          ),
+      ],
+    );
+  }
+
+  Widget _details() {
+    final roomy = scene.height <= .72;
+    final code = scene.encode().length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Ready to hang', style: display(34)),
+        const SizedBox(height: 6),
+        Text(
+          isAndroid || isWindows
+              ? '“${scene.name}” can live on your screen, or be saved as a crisp still.'
+              : isIphone
+              ? '“${scene.name}” can wake with your Lock Screen, or be saved as a crisp still.'
+              : '“${scene.name}”, drawn at full size for your screen.',
+          style: caption.copyWith(fontSize: 14.5),
+        ),
+        const Section('Where is it going?'),
+        ChipGrid(
+          minWidth: 104,
+          gap: 8,
+          children: [
+            for (final v in FrameSize.values)
+              Option(
+                v.label,
+                selected: _frame == v,
+                onTap: () {
+                  if (!_busy) setState(() => _frame = v);
+                },
+              ),
+          ],
+        ),
+        if (_phone) ...[
+          const SizedBox(height: 10),
+          MergeSemantics(
+            child: Row(
               children: [
-                Row(
+                const Expanded(
+                  child: Text('Leave room for the clock', style: label),
+                ),
+                Switch(value: roomy, onChanged: _busy ? null : _clockRoom),
+              ],
+            ),
+          ),
+        ],
+        const Section('What happens next'),
+        for (final (i, step) in _steps.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 26,
+                  child: Text('${i + 1}', style: display(19, color: ember)),
+                ),
+                Expanded(
+                  child: Text(step, style: caption.copyWith(color: textColor)),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 14),
+        // A postcard: the picture on one side, the code on the other.
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: paperHi,
+            border: Border.all(color: crease),
+            borderRadius: const BorderRadius.all(Radius.circular(6)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text('Use wallpaper', style: display(25))),
-                    IconButton(
-                      tooltip: 'Close export',
-                      onPressed: _busy ? null : () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
+                    Text('Send the design', style: display(18)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'A scene code is plain text, ${(code / 1024).ceil()} KB. Paste it on Boughlight’s start screen on any device to open and edit this design.',
+                      style: caption,
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => copyCode(context, scene),
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('Copy code'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                if (isAndroid || isWindows) ...[
-                  Text(
-                    isAndroid
-                        ? 'Review in Android’s wallpaper picker. Your edits stay here until you apply them.'
-                        : 'A separate, removable layer sits behind your icons. Your usual background is not replaced.',
-                    style: caption,
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : () => _perform(_apply),
-                    icon: const Icon(Icons.wallpaper_rounded),
-                    label: Text(
-                      isAndroid
-                          ? 'Open live wallpaper'
-                          : _running
-                          ? 'Update desktop'
-                          : 'Run on desktop',
-                    ),
-                  ),
-                  if (_running)
-                    TextButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _perform(() async {
-                              await wallpaperChannel.invokeMethod<void>('stop');
-                              await _check();
-                              return _running
-                                  ? 'Wallpaper is still running.'
-                                  : 'Desktop layer stopped.';
-                            }),
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text('Stop live wallpaper'),
-                    ),
-                ],
-                if (isIphone) ...[
-                  const Text(
-                    'Save a 3-second Live Photo for Lock Screen wake on iOS 17+. Apple checks motion eligibility. Home Screen wallpaper stays still.',
-                    style: caption,
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _busy || !moves
-                        ? null
-                        : () => _perform(_live, live: true),
-                    icon: const Icon(Icons.motion_photos_on_outlined),
-                    label: const Text('Save Live Photo · 1080 × 1920'),
-                  ),
-                  if (!moves)
-                    const Text(
-                      'Enable lights or weather and turn motion up first.',
-                      style: caption,
-                    ),
-                ],
-                if (kIsWeb)
-                  const Text(
-                    'Save an image to use as wallpaper, or use full-screen preview for motion in this browser. On iPhone, save to Photos, then choose it in Wallpaper settings.',
-                    style: caption,
-                  ),
-                if (_busy) ...[
-                  const SizedBox(height: 14),
-                  LinearProgressIndicator(value: _progress),
-                  if (_progress != null && _progress! < 1)
-                    TextButton(
-                      onPressed: _cancel
-                          ? null
-                          : () => setState(() => _cancel = true),
-                      child: Text(
-                        _cancel ? 'Cancelling…' : 'Cancel Live Photo',
-                      ),
-                    ),
-                ],
-                if (_result != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: SelectableText(
-                        _result!,
-                        style: caption.copyWith(color: _error ? rose : mint),
+              ),
+              const SizedBox(width: 12),
+              Transform.rotate(
+                angle: .05,
+                child: CustomPaint(
+                  painter: const StampEdge(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(7),
+                    child: SizedBox(
+                      width: 62,
+                      height: 78,
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: Miniature(scene)),
                       ),
                     ),
                   ),
-                const SizedBox(height: 16),
-                const Divider(),
-                Section(
-                  'Still image',
-                  trailing: phone
-                      ? TextButton.icon(
-                          icon: Icon(
-                            _clock
-                                ? Icons.visibility_off_outlined
-                                : Icons.access_time,
-                            size: 17,
-                          ),
-                          onPressed: () => setState(() => _clock = !_clock),
-                          label: Text(_clock ? 'Hide clock' : 'Check clock'),
-                        )
-                      : null,
-                  top: 10,
                 ),
-                SizedBox(
-                  height:
-                      MediaQuery.sizeOf(context).height.clamp(440, 980) * .28,
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: _frame.w / _frame.h,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.editor,
+    builder: (context, _) => PopScope(
+      canPop: !_busy,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.maybePop(context),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: paper,
+            body: LayoutBuilder(
+              builder: (context, box) {
+                final inset = MediaQuery.paddingOf(context);
+                final wide = box.maxWidth >= 780;
+                final back = Floating(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: chalk,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    onPressed: _busy ? null : () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 19),
+                    label: const Text('Back'),
+                  ),
+                );
+                final pinned = Container(
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 30 : 18,
+                    14,
+                    wide ? 30 : 18,
+                    16 + inset.bottom,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: paper,
+                    border: Border(top: BorderSide(color: crease)),
+                  ),
+                  child: _actions(),
+                );
+                if (wide) {
+                  final pin = box.maxHeight >= 560;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            Stage(s, paused: true),
-                            if (phone && _clock)
-                              const FractionallySizedBox(
-                                heightFactor: .12,
-                                widthFactor: .75,
-                                alignment: Alignment(0, -.8),
-                                child: FittedBox(
-                                  child: Text(
-                                    '09:41',
-                                    style: TextStyle(
-                                      fontSize: 72,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white,
-                                    ),
-                                  ),
+                            _preview(true),
+                            Positioned(
+                              top: inset.top + 18,
+                              left: 20,
+                              child: back,
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        width: math.min(440, box.maxWidth * .48),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  30,
+                                  36,
+                                  30,
+                                  26,
+                                ),
+                                child: Column(
+                                  children: [
+                                    _details(),
+                                    if (!pin) ...[
+                                      const SizedBox(height: 20),
+                                      _actions(),
+                                    ],
+                                  ],
                                 ),
                               ),
+                            ),
+                            if (pin) pinned,
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                final pin = box.maxHeight >= 600;
+                return Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            SizedBox(
+                              height:
+                                  inset.top +
+                                  (box.maxHeight * .54).clamp(330.0, 540.0),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  _preview(
+                                    false,
+                                    inset.top + (_phone ? 20 : 66),
+                                  ),
+                                  Positioned(
+                                    top: inset.top + 10,
+                                    left: 10,
+                                    child: back,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                24,
+                                18,
+                                24,
+                              ),
+                              child: Column(
+                                children: [
+                                  _details(),
+                                  if (!pin) ...[
+                                    const SizedBox(height: 20),
+                                    _actions(),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    for (final v in FrameSize.values)
-                      ChoiceChip(
-                        label: Text(v.label),
-                        showCheckmark: false,
-                        selected: _frame == v,
-                        onSelected: _busy
-                            ? null
-                            : (_) => setState(() => _frame = v),
-                      ),
+                    if (pin) pinned,
                   ],
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _perform(
-                          () async =>
-                              savePng(await renderPng(widget.scene, _frame)),
-                        ),
-                  icon: const Icon(Icons.download_rounded),
-                  label: Text('Save PNG · ${_frame.w} × ${_frame.h}'),
-                ),
-                if (_clock && phone)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 7),
-                    child: Text(
-                      'The clock is only a guide. It won’t be exported.',
-                      style: caption,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-              ],
+                );
+              },
             ),
           ),
         ),
       ),
+    ),
+  );
+}
+
+// Neutral stand-ins for clocks and icons. Guides only; never exported.
+class _PhoneScreen extends StatelessWidget {
+  const _PhoneScreen({required this.lock, required this.size});
+  final bool lock;
+  final Size size;
+  @override
+  Widget build(BuildContext context) {
+    const shadow = [Shadow(color: Color(0x66000000), blurRadius: 12)];
+    Widget app(Color color) => Container(
+      width: 54,
+      height: 54,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.lerp(color, chalk, .28)!, color],
+        ),
+      ),
+    );
+    return SizedBox.fromSize(
+      size: size,
+      child: lock
+          ? Column(
+              children: [
+                SizedBox(height: size.height * .085),
+                Text(
+                  'Thursday 24 December',
+                  style: label.copyWith(
+                    color: chalk,
+                    fontSize: 17,
+                    shadows: shadow,
+                  ),
+                ),
+                const Text(
+                  '9:41',
+                  style: TextStyle(
+                    fontSize: 92,
+                    height: 1.08,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -3,
+                    color: chalk,
+                    shadows: shadow,
+                  ),
+                ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 40),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final i in [
+                        Icons.flashlight_on_rounded,
+                        Icons.photo_camera_rounded,
+                      ])
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: fade(night, .5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(i, color: chalk, size: 21),
+                        ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 128,
+                  height: 5,
+                  margin: const EdgeInsets.only(top: 20, bottom: 9),
+                  decoration: const BoxDecoration(
+                    color: chalk,
+                    borderRadius: pill,
+                  ),
+                ),
+              ],
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(26, 20, 26, 16),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('9:41', style: label.copyWith(color: chalk)),
+                      const Icon(
+                        Icons.battery_full_rounded,
+                        color: chalk,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  for (int row = 0; row < 2; row++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 22),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          for (int i = 0; i < 4; i++)
+                            app(
+                              const [
+                                Color(0xff3e7d74),
+                                Color(0xffc9862f),
+                                Color(0xff9c3b49),
+                                Color(0xff47657c),
+                                Color(0xffd8c59c),
+                                Color(0xff57805c),
+                                Color(0xff705a7e),
+                                Color(0xffb5603c),
+                              ][row * 4 + i],
+                            ),
+                        ],
+                      ),
+                    ),
+                  Container(
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: fade(chalk, .24),
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (final v in const [
+                          Color(0xff2f7a68),
+                          Color(0xffe0a645),
+                          Color(0xff8e2f3b),
+                          Color(0xff31506b),
+                        ])
+                          app(v),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
+}
+
+class _DesktopScreen extends StatelessWidget {
+  const _DesktopScreen({required this.lock});
+  final bool lock;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 1280,
+    height: 720,
+    child: lock
+        ? const Align(
+            alignment: Alignment(-.86, .8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '9:41',
+                  style: TextStyle(
+                    fontSize: 104,
+                    height: 1,
+                    fontWeight: FontWeight.w600,
+                    color: chalk,
+                    shadows: [Shadow(color: Color(0x66000000), blurRadius: 14)],
+                  ),
+                ),
+                Text(
+                  'Thursday 24 December',
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w600,
+                    color: chalk,
+                    shadows: [Shadow(color: Color(0x66000000), blurRadius: 14)],
+                  ),
+                ),
+              ],
+            ),
+          )
+        : Stack(
+            children: [
+              Positioned(
+                left: 26,
+                top: 26,
+                child: Column(
+                  children: [
+                    for (final v in const [
+                      Color(0xffd8a24a),
+                      Color(0xff4b7f94),
+                      Color(0xff9c3b49),
+                      Color(0xff57805c),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 26),
+                        child: Column(
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: v,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            Container(
+                              width: 60,
+                              height: 7,
+                              margin: const EdgeInsets.only(top: 8),
+                              decoration: BoxDecoration(
+                                color: fade(chalk, .85),
+                                borderRadius: pill,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  height: 54,
+                  color: fade(night, .72),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (final v in const [
+                        Color(0xff8fdcc0),
+                        Color(0xffe0a645),
+                        Color(0xffd06a72),
+                        Color(0xff7da3bd),
+                        chalkSoft,
+                      ])
+                        Container(
+                          width: 32,
+                          height: 32,
+                          margin: const EdgeInsets.symmetric(horizontal: 8),
+                          decoration: BoxDecoration(
+                            color: v,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+  );
+}
+
+class _Stand extends CustomPainter {
+  const _Stand();
+  @override
+  void paint(Canvas c, Size size) {
+    final w = size.width;
+    c.drawPath(
+      Path()
+        ..moveTo(w * .36, 0)
+        ..lineTo(w * .64, 0)
+        ..lineTo(w * .69, 38)
+        ..lineTo(w * .31, 38)
+        ..close(),
+      Paint()..color = const Color(0xff1b2a2d),
+    );
+    c.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 36, w, 9),
+        const Radius.circular(5),
+      ),
+      Paint()..color = const Color(0xff304246),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Stand old) => false;
+}
+
+class _Glow extends CustomPainter {
+  const _Glow();
+  @override
+  void paint(Canvas c, Size size) {
+    final at = Offset(size.width / 2, size.height * .45);
+    final r = size.longestSide * .62;
+    c.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = ui.Gradient.radial(at, r, const [Color(0xff254a47), night]),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Glow old) => false;
 }

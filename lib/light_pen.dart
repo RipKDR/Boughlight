@@ -127,7 +127,7 @@ class _LightPenState extends State<LightPen> {
               child: Text(
                 count == maxLightDots
                     ? 'All lights used. Undo a line to make room.'
-                    : 'Tap for a bulb or draw a trail  ·  $count/$maxLightDots',
+                    : 'Pick for a bulb or draw a trail  ·  $count/$maxLightDots',
                 style: caption,
                 textAlign: TextAlign.center,
               ),
