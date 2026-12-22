@@ -12,8 +12,8 @@ Boughlight 2.0.1 is prepared for Google Play and the Apple App Store. Store acco
 
 Artifacts and assets:
 
-- Upload bundle: `dist/v2/Boughlight-2.0.1.aab` (built from this repo with the upload key at `C:/Users/harri/.keys/boughlight-upload.jks`)
-- Signed APK for sideloading: `dist/v2/Boughlight-2.0.1.apk`
+- Upload bundle: `dist/v2.0.1/Boughlight-2.0.1.aab` (built from this repo with the upload key at `C:/Users/harri/.keys/boughlight-upload.jks`)
+- Signed APK for sideloading: `dist/v2.0.1/Boughlight-2.0.1.apk`
 - Listing copy: `store/play/listing.md`
 - Data safety answers: `store/play/data-safety.md`
 - Assets: `store/play/assets/` (512 icon, 1024×500 feature graphic, 1080×1920 screenshots)
@@ -33,7 +33,7 @@ Signing:
 
 ## Apple App Store
 
-The iOS project builds through Swift Package Manager (no Podfile). A macOS GitHub Actions workflow compiles an unsigned archive:
+The iOS project builds through Swift Package Manager (no Podfile). A macOS GitHub Actions workflow compiles an unsigned archive; run 50960570198 passed on macOS 15 with Flutter 3.47.4 (3m48s).
 
 - Workflow: `.github/workflows/ios-build.yml` (Actions → iOS build check → Run workflow)
 - Bundle ID: `studio.boughlight.boughlight`

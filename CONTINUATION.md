@@ -1,31 +1,31 @@
 # Continuation
 
-Repository: C:/Users/harri/Documents/GitHub/Boughlight (`main`).
+Repository: C:/Users/harri/Documents/GitHub/Boughlight (`main`, public).
 Published web build: https://boughlight.vercel.app
-Current version: 2.0.0+2
+Current version: 2.0.1+3 (versionCode 3)
 
 ## Requested outcome
-Build and self-review a personal, offline Christmas wallpaper studio for Windows, Android, iPhone and browser; publish it. Version 2.0 was a product/creative pass delegated to Claude Code with `claude-opus-5-6` on the isolated branch `redesign/opus-creative`, then reviewed, polished, built and merged by Hermes.
+Build and publish a personal, offline Christmas wallpaper studio for Windows, Android, iPhone and browser; make the repo public and make the app ready for Google Play and the App Store.
 
-## Done and evidenced (2.0)
-- 41 Dart tests pass; `flutter analyze` and `dart format --set-exit-if-changed lib test tool` clean.
-- Opus 5.6 run: 159 turns, 25m18s, ~10.92 USD list-equivalent on Claude Pro subscription; modelUsage only `claude-opus-5-6`.
-- New product flow: Home (latest design, six curated moods, Surprise offer, shelf), Studio (wallpaper-first desktop rail/phone bottom tray, Shape/Trim/Light/World/Finish), Ornament bench (shape/pattern/two colours/initials, draw, photo), Finish (live device frame, destination sizes, steps, scene code).
-- New art: Sugar house, Night balloon, Evergreen stag, Candelabra; worlds Rooftops, Fireside, Sugar hills; 12 new ornaments, 9 patterns; selected ornament ring handle resizes/turns.
-- Hermes polish: renamed Tree tab to Shape, TreePanel colour section to Colour, desktop-neutral hint copy, Show all/Show less, clearer mood reroll hint, start-screen wording for scene codes, visible desktop scrollbar, version bumped to 2.0.0+2.
-- Windows 2.0: built with MSVC/CMake/Ninja using worktree ephemeral config; launched release binary; Home -> Finish -> Run on my desktop confirmed live layer behind icons (child process + desktop capture); Stop restored original wallpaper; saved 2560x1440 PNG (3.87 MB). Editor ~0.5 GB, live host ~0.5 GB during check.
-- Android 2.0: release APK 51.4 MB; installed on Pixel 9 API 35 emulator; Home and Finish rendered; Set live wallpaper opened picker, preview rendered after load, applied to Home screen; dumpsys shows BoughWallpaper and cactus scene visible behind icons.
-- Web 2.0: local Chrome desktop/phone flows through Home, offer, Studio modes, ornament bench and Finish; no page errors; PNG download 2560x1440 verified; WebKit offline reload + Home->Studio->Finish pass; storage conflict detection passes. Production deploy pending after merge.
-- Artifacts in ignored `dist/v2/`: Boughlight-Windows-x64-2.0.0.zip, Boughlight-2.0.0.apk, Boughlight-Web-2.0.0.zip, Boughlight-2.0-showcase.png, wallpapers/screenshots, SHA256SUMS.txt.
+## Done and evidenced (2.0.1 store readiness)
+- Repo visibility changed to PUBLIC; homepage https://boughlight.vercel.app.
+- 41 Dart tests pass; analyzer and formatting clean; GitHub Actions CI run 50960570213 passed.
+- iOS: unsigned archive built on GitHub Actions macOS 15 with Flutter 3.47.4 (run 50960570198, 3m48s). Added `ios/Runner/PrivacyInfo.xcprivacy`, `ITSAppUsesNonExemptEncryption=false`, CFBundleName Boughlight, and added privacy manifest to Xcode Resources.
+- Android: upload keystore created at `C:/Users/harri/.keys/boughlight-upload.jks` (credentials backup in `boughlight-upload-credentials.txt`); `android/key.properties` gitignored; `android/app/build.gradle.kts` uses release signing when key.properties exists, debug fallback otherwise. Signed AAB built: 49.9 MB, versionCode 3, versionName 2.0.1, targetSdk 36; signed APK 51.4 MB installed on Pixel 9 API 35 emulator after uninstalling debug build and launched.
+- Windows: rebuilt 2.0.1 via Ninja script; live desktop behavior verified on 2.0.0 binary (apply behind icons, stop restores wallpaper, PNG export).
+- Web: privacy.html and support.html added and deployed; production pages verified.
+- Store pack: `store/README.md`, `store/play/listing.md`, `store/play/data-safety.md`, Play assets (`store/play/assets/`), App Store listing (`store/appstore/listing.md`), 1024 icon and six 1290x2796 screenshots (`store/appstore/`).
+- GitHub Actions: `.github/workflows/ci.yml` and `.github/workflows/ios-build.yml`; both passed on commit 434c397.
 
-## Unresolved
-- iOS source and project present (WallpaperWriter.swift Live Photo writer); no Xcode/macOS host, so build, device run and Photos eligibility remain unverified.
-- Windows build on this host needs the Ninja workaround in README; worktree build requires copied/updated `windows/flutter/ephemeral/generated_config.cmake` because Flutter's VS toolchain probe fails.
-- Android APK uses debug signing; Windows binary is unsigned. Long-run memory and frame rate not profiled.
+## Remaining owner-gated store steps
+- Google Play: create/access Play Console account, enrol Play App Signing, upload `dist/v2.0.1/Boughlight-2.0.1.aab`, paste listing, upload assets, complete Data safety/content rating, submit.
+- Apple: Apple Developer Program membership, register App ID `studio.boughlight.boughlight`, create App Store Connect record, sign archive in Xcode with Team, upload/TestFlight, attach screenshots/listing, submit. An IPA cannot be signed on Windows.
+- Signing keys are intentionally outside git. Back up `C:/Users/harri/.keys/boughlight-upload.jks` and credentials.
 
-## Exact verification commands
+## Verification commands
 - `flutter test --no-pub -r compact --concurrency=2`
 - `flutter analyze --no-pub`
-- `dart format --output=none --set-exit-if-changed lib test tool`
-- Worktree Windows script: `C:/Users/harri/AppData/Local/hermes/cache/scratch/boughlight-opus-win-build.cmd`
+- `flutter build appbundle --release --no-pub`
+- `flutter build apk --release --no-pub`
+- `gh run view 50960570198` (iOS build check)
 - Public health: `curl -fsSIL https://boughlight.vercel.app/`
