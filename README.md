@@ -1,0 +1,104 @@
+# Boughlight
+
+A personal Christmas wallpaper studio for Windows, Android and the browser. Decorate a tree, draw with light, turn photos and doodles into glass keepsakes, then take it to your home screen. Everything runs on your device.
+
+![The Boughlight collection](docs/screenshots/collection.png)
+
+## What is in the box
+
+- **Eight original trees** — Alpine fir, Snow pine, Silk spiral, Orrery, Origami, Cactus, Prism and Sea fan.
+- **Eight worlds** — snowy village, northern lights, apricot dusk, stardust, canyon, under-ice, velvet night and blush morning.
+- **24 ornaments** — glass balls, bows, bells, snowflakes and candy canes alongside pickles, flying saucers, ghosts, pizza, rubber ducks, cats, jellyfish and vinyl records.
+- **Make it yours** — custom colour mixer, 6 light palettes, 5 garlands, 6 toppers, 6 kinds of weather, size and horizontal composition.
+- **Light pen** — draw glowing trails on the tree, or stamp a heart of lights.
+- **Keepsakes** — type initials, draw on a roundel, or frame a photo in a glass ornament. Photos are downsampled to a 224 px circular crop locally; nothing uploads.
+- **Undo/redo, autosave and a 12-scene shelf**, plus editable **scene codes** for moving a design between devices. Scene codes with keepsakes contain their pictures — share deliberately.
+- **Still exports** — Phone, Tall phone, Desktop, 4K and Square PNGs rendered directly at resolution, without UI chrome. Export dialog includes an optional phone-clock guide that is never included in the PNG.
+- **Accessible controls** — keyboard shortcuts, semantic labels, sliders with keyboard support, reduced-motion and high-text-scale layouts, and portrait/landscape support.
+
+| Windows | Android | Browser |
+| --- | --- | --- |
+| Live wallpaper layer behind desktop icons; reversible stop; PNG export | Live wallpaper service with Android preview picker; PNG export to Pictures/Boughlight | Installable, offline-capable editor; PNG download |
+
+The iPhone edition shares the same editor and exports a still PNG or a 3-second Live Photo through the Photos framework. iOS only animates eligible Live Photos on Lock Screen wake; Home Screen wallpaper animation is not publicly available to apps.
+
+## Try it
+
+- **Web:** [boughlight.vercel.app](https://boughlight.vercel.app) — published production build; works offline after first load.
+- **Windows:** unzip `Boughlight-Windows-x64-1.0.0.zip` and run `boughlight.exe`. Windows 10/11 x64.
+- **Android:** install `Boughlight-1.0.0.apk` (API 24+). This is a test-signed sideload build, not a Play Store upload.
+- **iPhone:** open `ios/Runner.xcworkspace` on macOS, set a development team, and build to a device. An IPA cannot be built on Windows.
+
+To apply a design:
+- **Windows:** Use wallpaper → Run on desktop → set Home screen (the system picker) → Home screen / Home screen and lock screen. The layer sits behind icons; existing wallpaper is untouched. Reopen Boughlight to Update desktop or Stop live wallpaper.
+- **Android:** Use → Open live wallpaper → Set wallpaper → pick Home screen. Reapply after further edits.
+- **Web:** Use → Save PNG, or Full-screen preview for motion in the tab.
+- **iPhone:** Use → Save Live Photo or Save PNG, then set it in Settings → Wallpaper.
+
+## Verification
+
+Measured on the build host (Windows 11, Flutter 3.47.4, Android SDK 36, Pixel 9 API 35 emulator):
+
+| Check | Evidence |
+| --- | --- |
+| Dart tests | `flutter test` — 27 passed (render, tracking, model bounds, persistence, recovery, review regressions, PNG dimensions, Live Photo bridge). |
+| Static checks | `dart format --output=none --set-exit-if-changed lib test tool` and `flutter analyze` clean. |
+| Windows release | Built with MSVC 19.51 / CMake-Ninja (Visual Studio workload metadata on this machine is incomplete for the Flutter wrapper). Launched the release binary. Applied desktop layer behind icons, verified child process and desktop capture, exported a 2560 × 1440 PNG to Pictures/Boughlight (OneDrive-redirected), stopped the layer and confirmed the original desktop wallpaper returned. Reopened to confirm autosaved scene persisted. |
+| Windows performance | Disabled Flutter's Windows Impeller path in `windows/runner/main.cpp`; Impeller consumed ~4–7.5 GB working set on the Intel integrated GPU and kept growing during preview. With Skia, live preview stays around 200–300 MB and memory is flat. |
+| Android release | `flutter build apk --release` succeeded (50.2 MB, test-signed). Installed on Pixel 9 API 35 emulator with host GPU. Customised tree, opened Android live wallpaper picker, previewed the render, applied to Home screen; `dumpsys wallpaper` shows `BoughWallpaper`, and two home screenshots captured changing wallpaper pixels. Saved a 1440 × 3120 PNG to `Pictures/Boughlight`. |
+| Browser | Local Chrome and WebKit passed desktop/phone editing, ornament add/delete/duplicate, custom drawing, light pen, photo crop and reuse, weather, reload and 1440 × 3120 PNG downloads with no page errors and no third-party requests. Offline reload passed in both engines after service-worker activation. Separate Chrome checks covered keyboard reframing of photos and localStorage write conflicts. The production alias passed the desktop flow and a WebKit offline reload. |
+| iPhone | Source syntax, plist and Xcode project membership checked locally; **not compiled or run** — no macOS/Xcode host. Live Photo eligibility depends on iOS. |
+
+![Android live preview](docs/screenshots/android-live-preview.png)
+![Android home screen](docs/screenshots/android-home.png)
+
+## Build from source
+
+Requirements: Flutter 3.47.4 (Dart 3.13), Visual Studio with the Desktop development with C++ workload for Windows, Android SDK 36 + JDK 17+ for Android, Xcode for iOS.
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+flutter build web --release --no-web-resources-cdn
+dart run tool/offline.dart      # generates build/web/offline.js for installable offline use
+```
+
+Deploy the generated `build/web` folder (with `offline.js`) to any static HTTPS host.
+
+If Flutter reports your Visual Studio installation is incomplete even though MSVC and CMake are present, use the Ninja path (requires `vcvars64.bat` and CMake):
+
+```bat
+call "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+set "CMAKE=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+"%CMAKE%" -S windows -B build\windows\x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLUTTER_TARGET_PLATFORM=windows-x64
+"%CMAKE%" --build build\windows\x64 --target flutter_assemble
+"%CMAKE%" --build build\windows\x64 --target install
+```
+
+`windows/runner/main.cpp` opts Windows into Skia (`ImpellerSwitch::Disabled`) because of the high-memory Impeller behaviour observed on integrated Intel graphics. Remove that line only after retesting your target hardware.
+
+Regenerate the original launcher icon and splash artwork with `uv run --with pillow python tool/icons.py`.
+
+## Architecture
+
+- `lib/scene.dart`, `art.dart`, `landscape.dart`, `trees.dart`, `ornaments.dart`, `stage.dart` — immutable scene model and single painter shared by editor, thumbnails, wallpaper engines, PNG export and Live Photo frames. Static layers are isolated in `RepaintBoundary` layers; only the atmosphere layer repaints.
+- `lib/maker.dart`, `light_pen.dart`, `shelves.dart`, `studio.dart`, `style.dart` — keepsake maker, light drawing, panels and adaptive editor shell.
+- `lib/storage.dart`, `storage_native.dart`, `storage_web.dart` — atomic save + previous-good recovery; per-tab revision checking on web; serialized writes with retries.
+- `lib/platform.dart`, `lib/png_native.dart`, `lib/export.dart` — `studio.boughlight/wallpaper` platform channel, live rendering frame stream, PNG output.
+- `android/app/src/main/kotlin/...` — `MainActivity` and `BoughWallpaper`; `WallpaperData` validates, atomically saves snapshots and pushes updates.
+- `windows/runner/` — `wallpaper.cpp/.h` reversible desktop host; `Wallpaper` Dart entry point; IPC uses session-local events and auto-deleted snapshots.
+- `ios/Runner/WallpaperWriter.swift` — Photos-backed PNG + paired JPEG/H.264 Live Photo writer with cancellation and cleanup.
+
+## Design choices and limits
+
+- All artwork is original vector painting in Dart; no stock assets. Typography uses Fraunces and DM Sans under the SIL Open Font License (licenses in `assets/fonts/`).
+- No accounts, analytics, ads, network calls, or cloud storage. The browser build is a static bundle; its service worker caches only Boughlight's own assets.
+- Limits per scene: 96 ornaments, 8 unique pictures, 150 light points, 3 MiB JSON snapshot. Input is clamped and validated at the scene boundary.
+- Android APK here uses the debug signing key so it can be sideloaded; configure a private release keystore before distributing publicly. Windows binary is unsigned; SmartScreen may warn on other machines.
+- Scene limits keep Live Photo frame rendering memory predictable; no continuous iOS home-screen animation is promised.
+
+## License
+
+Original source and artwork © Harrison Ferraro. Font licences are included under `assets/fonts/`. No permission is granted for third-party reuse of artwork without the author's agreement.
