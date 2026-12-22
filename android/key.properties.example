@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and point it at your upload keystore.
+# Keep both files out of git. See store/README.md for Play Console setup.
+storePassword=your-store-password
+keyPassword=your-key-password
+keyAlias=upload
+storeFile=C:/Users/you/.keys/boughlight-upload.jks

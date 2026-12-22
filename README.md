@@ -28,15 +28,27 @@ The iPhone edition shares the same editor and exports a still PNG or a 3-second 
 ## Try it
 
 - **Web:** [boughlight.vercel.app](https://boughlight.vercel.app) — published production build; works offline after first load.
-- **Windows:** unzip `Boughlight-Windows-x64-2.0.0.zip` and run `boughlight.exe`. Windows 10/11 x64.
-- **Android:** install `Boughlight-2.0.0.apk` (API 24+). This is a test-signed sideload build, not a Play Store upload.
-- **iPhone:** open `ios/Runner.xcworkspace` on macOS, set a development team, and build to a device. An IPA cannot be built on Windows.
+- **Windows:** unzip `Boughlight-Windows-x64-2.0.1.zip` and run `boughlight.exe`. Windows 10/11 x64.
+- **Android:** install `Boughlight-2.0.1.apk` (API 24+), or upload `Boughlight-2.0.1.aab` to Google Play. See `store/README.md`.
+- **iPhone:** open `ios/Runner.xcworkspace` on macOS, set a development team, and build to a device. See `store/README.md` for App Store steps; an IPA cannot be signed on Windows.
 
 To apply a design:
 - **Windows:** Use wallpaper → Run on my desktop. The layer sits behind icons; existing wallpaper is untouched. Reopen Boughlight to Update my desktop or Stop live wallpaper.
 - **Android:** Use → Set live wallpaper → Set wallpaper → pick Home screen. Reapply after further edits.
 - **Web:** Use → Save PNG, or Full-screen preview for motion in the tab.
 - **iPhone:** Use → Save Live Photo or Save PNG, then set it in Settings → Wallpaper.
+
+## Store submission
+
+The repository includes everything needed for the store handoff:
+
+- **Google Play:** signed AAB build with upload-key signing, 512 px icon, 1024 × 500 feature graphic, 1080 × 1920 screenshots, listing copy and Data safety answers in `store/play/`.
+- **Apple App Store:** iOS privacy manifest, export-compliance flag, 1024 px icon, 1290 × 2796 screenshots, listing copy and a macOS GitHub Actions build check in `.github/workflows/ios-build.yml`.
+- **Step-by-step guide:** `store/README.md`.
+- **Privacy policy:** https://boughlight.vercel.app/privacy.html
+- **Support:** https://boughlight.vercel.app/support.html
+
+Store account creation, identity verification and final submission require the owner's Google Play and Apple Developer credentials. Signing keys and passwords are kept outside the repository.
 
 ## Verification
 
